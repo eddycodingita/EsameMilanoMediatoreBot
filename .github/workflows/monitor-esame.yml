@@ -1,14 +1,14 @@
 name: Monitor esame mediatori
 
 on:
+  # 4 controlli per ora, distanziati di 15 minuti. Minuti diversi da :00
+  # per ridurre il rischio di ritardi nei picchi di carico di GitHub.
   schedule:
-    - cron: "*/15 7-17 * * 1-5" # ogni 15 min, lun-ven (orario UTC, il filtro sotto usa l'ora italiana)
-  repository_dispatch:
-    types: [check-esame]
-  workflow_dispatch: # avvio manuale dal tab Actions, sempre consentito
+    - cron: "3,18,33,48 * * * *"
+  workflow_dispatch:
 
 permissions:
-  contents: write # serve per ricommittare lo snapshot
+  contents: write
 
 concurrency:
   group: monitor-esame
@@ -17,81 +17,75 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 8
     steps:
-      - name: Verifica orario italiano
-        id: gate
-        run: |
-          ORA=$(TZ=Europe/Rome date +%H)
-          GIORNO=$(TZ=Europe/Rome date +%u)   # 1=lunedi' ... 7=domenica
-          echo "Ora italiana: $ORA — giorno: $GIORNO"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "Avvio manuale: procedo."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GIORNO" -gt 5 ]; then
-            echo "Weekend: salto il controllo."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          elif echo " 09 10 11 12 13 14 15 16 17 18 " | grep -q " $ORA "; then
-            echo "Slot valido: procedo."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Fuori dagli slot previsti: salto il controllo."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Scarica il repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - uses: actions/checkout@v4
-        if: steps.gate.outputs.run == 'true'
-
-      - uses: actions/setup-python@v5
-        if: steps.gate.outputs.run == 'true'
+      - name: Configura Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Cache browser Playwright
-        if: steps.gate.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-v1
 
       - name: Installa dipendenze
-        if: steps.gate.outputs.run == 'true'
         run: |
+          python -m pip install --upgrade pip
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
 
-      - name: Controlla il portale
-        if: steps.gate.outputs.run == 'true'
+      - name: Esegui i test
+        run: python -m unittest discover -s tests -v
+
+      - name: Verifica il portale e invia eventuali notifiche
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python monitor.py
 
-      - name: Salva lo stato
-        if: steps.gate.outputs.run == 'true'
+      - name: Salva lo snapshot solo se è cambiato
+        if: success()
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
         run: |
           git config user.name "monitor-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add state/
-          git diff --quiet --cached || git commit -m "snapshot $(date -u +%F_%H:%M)"
+          git add state/snapshot.json
+
+          if git diff --cached --quiet; then
+            echo "Snapshot invariato: nessun commit necessario."
+            exit 0
+          fi
+
+          git commit -m "Aggiorna snapshot monitor esame"
           for tentativo in 1 2 3; do
-            if git pull --rebase -X theirs && git push; then
-              echo "Snapshot salvato."
-              exit 0
-            fi
-            echo "Conflitto al tentativo $tentativo, riprovo..."
+            git pull --rebase origin "$BRANCH_NAME" && git push origin "HEAD:$BRANCH_NAME" && exit 0
+            echo "Push non riuscito al tentativo $tentativo."
             git rebase --abort 2>/dev/null || true
+            git fetch origin "$BRANCH_NAME"
             sleep 5
           done
+
           echo "Impossibile salvare lo snapshot dopo 3 tentativi."
           exit 1
 
-      - name: Avviso errore su Telegram
-        if: failure() && steps.gate.outputs.run == 'true'
+      - name: Avviso errore workflow su Telegram
+        if: failure()
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-            -d chat_id="${TELEGRAM_CHAT_ID}" \
-            --data-urlencode text="⚠️ Il controllo delle $(TZ=Europe/Rome date +%H:%M) è fallito, guarda il tab Actions"
+          if [ -n "$TELEGRAM_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ]; then
+            curl --fail --silent --show-error \
+              -X POST "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+              -d "chat_id=$TELEGRAM_CHAT_ID" \
+              --data-urlencode "text=⚠️ Il workflow Monitor esame mediatori è fallito. Apri GitHub → Actions: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" || true
+          fi
