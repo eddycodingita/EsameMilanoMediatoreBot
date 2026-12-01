@@ -1,295 +1,506 @@
 #!/usr/bin/env python3
-"""
-Monitor delle sessioni d'esame per agenti d'affari in mediazione
-(Camera di Commercio Milano Monza Brianza Lodi).
+"""Monitor delle sessioni d'esame mediatori immobiliari - CCIAA Milano.
 
-Legge la tabella delle sessioni con un browser vero (Playwright/Chromium) e
-confronta le righe con lo snapshot precedente. Notifica su Telegram quando:
-  - compare una sessione nuova (caso principale)
-  - si liberano posti su una sessione gia' presente (0/10 -> 1/10)
-  - il portale smette di rispondere o cambia struttura
+Controlla tutte le pagine della tabella, confronta le sessioni con lo snapshot
+precedente e invia un messaggio Telegram quando rileva qualsiasi variazione.
+Lo snapshot viene aggiornato SOLO dopo l'invio riuscito della notifica.
 """
 
+from __future__ import annotations
+
+import html
 import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
 URL = "https://eolmi.infocamere.it/fnmiWeb/immobiliari?client=milano"
 STATE_FILE = Path("state/snapshot.json")
 SCREENSHOT = Path("screenshot.png")
 TZ_ITALIA = ZoneInfo("Europe/Rome")
+MAX_PAGES = 20
+PAGE_SETTLE_MS = 900
+STATE_SCHEMA_VERSION = 2
 
-TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "")
-TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
+TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
+TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
-POSTI_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")          # "0/10"
-DATA_RE = re.compile(r"^\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})\s*$")  # "30/09/2026"
-ORA_RE = re.compile(r"^\s*(\d{1,2}[:.]\d{2})\s*$")            # "09:15"
+POSTI_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
+DATA_RE = re.compile(r"^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\s*$")
+DATA_IN_LABEL_RE = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-]['’]?(\d{2,4})")
+ORA_RE = re.compile(r"^\s*(\d{1,2})[:.](\d{2})\s*$")
 
 
-# --------------------------------------------------------------------------- #
-# Telegram
-# --------------------------------------------------------------------------- #
-def tg_send(text: str, photo: Path | None = None) -> None:
-    if not TG_TOKEN or not TG_CHAT:
-        print("[warn] Credenziali Telegram assenti, stampo soltanto:\n" + text)
-        return
+def clean_text(value: str) -> str:
+    return " ".join((value or "").split()).strip()
 
-    data = urllib.parse.urlencode(
-        {
-            "chat_id": TG_CHAT,
-            "text": text[:4000],
-            "parse_mode": "HTML",
-            "disable_web_page_preview": "true",
+
+def normalize_date(value: str) -> str | None:
+    match = DATA_RE.match(clean_text(value))
+    if not match:
+        return None
+    day, month, year = (int(part) for part in match.groups())
+    if year < 100:
+        year += 2000
+    try:
+        return datetime(year, month, day).strftime("%d/%m/%Y")
+    except ValueError:
+        return None
+
+
+def normalize_time(value: str) -> str | None:
+    match = ORA_RE.match(clean_text(value))
+    if not match:
+        return None
+    hour, minute = (int(part) for part in match.groups())
+    if hour > 23 or minute > 59:
+        return None
+    return f"{hour:02d}:{minute:02d}"
+
+
+def session_key(row: dict[str, Any]) -> str:
+    date = normalize_date(str(row.get("data", ""))) or str(row.get("data", ""))
+    hour = normalize_time(str(row.get("ora", ""))) or str(row.get("ora", ""))
+    return f"{date}|{hour}"
+
+
+def parse_session(cells: list[str]) -> dict[str, Any] | None:
+    cells = [clean_text(cell) for cell in cells]
+    if not cells:
+        return None
+
+    data = ora = None
+    liberi = totali = None
+    for cell in cells:
+        if data is None:
+            data = normalize_date(cell)
+        if ora is None:
+            ora = normalize_time(cell)
+        if liberi is None:
+            match = POSTI_RE.match(cell)
+            if match:
+                liberi, totali = int(match.group(1)), int(match.group(2))
+
+    label = cells[0]
+    if data is None:
+        label_date = DATA_IN_LABEL_RE.search(label)
+        if label_date:
+            data = normalize_date("/".join(label_date.groups()))
+    if ora is None:
+        label_time = re.search(r"\b([01]?\d|2[0-3])[:.]([0-5]\d)\b", label)
+        if label_time:
+            ora = normalize_time(":".join(label_time.groups()))
+
+    if data is None or liberi is None or totali is None:
+        return None
+
+    luogo = next(
+        (
+            cell for cell in cells
+            if "," in cell and not DATA_RE.match(cell)
+            and not POSTI_RE.match(cell) and len(cell) > 5
+        ),
+        "",
+    )
+    return {
+        "label": label or f"Esame mediatori immobiliari {data}",
+        "data": data,
+        "ora": ora or "",
+        "luogo": luogo,
+        "liberi": liberi,
+        "totali": totali,
+    }
+
+
+def normalize_saved_rows(raw_rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Importa anche le chiavi dello snapshot della versione precedente."""
+    normalized = {}
+    for value in raw_rows.values():
+        if not isinstance(value, dict):
+            continue
+        row = {
+            "label": clean_text(str(value.get("label", ""))),
+            "data": normalize_date(str(value.get("data", ""))) or str(value.get("data", "")),
+            "ora": normalize_time(str(value.get("ora", ""))) or "",
+            "luogo": clean_text(str(value.get("luogo", ""))),
+            "liberi": int(value.get("liberi", 0)),
+            "totali": int(value.get("totali", 0)),
         }
-    ).encode()
-    try:
-        with urllib.request.urlopen(
-            f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage", data=data, timeout=30
-        ) as r:
-            r.read()
-    except Exception as e:  # noqa: BLE001
-        print(f"[error] Invio Telegram fallito: {e}", file=sys.stderr)
-
-    if photo and photo.exists():
-        _tg_send_photo(photo)
+        if row["data"]:
+            normalized[session_key(row)] = row
+    return normalized
 
 
-def _tg_send_photo(photo: Path) -> None:
-    boundary = "----monitorboundary7d91"
-    body = bytearray()
-    body.extend(f"--{boundary}\r\n".encode())
-    body.extend(b'Content-Disposition: form-data; name="chat_id"\r\n\r\n')
-    body.extend(f"{TG_CHAT}\r\n".encode())
-    body.extend(f"--{boundary}\r\n".encode())
-    body.extend(
-        b'Content-Disposition: form-data; name="photo"; filename="pagina.png"\r\n'
-        b"Content-Type: image/png\r\n\r\n"
-    )
-    body.extend(photo.read_bytes())
-    body.extend(f"\r\n--{boundary}--\r\n".encode())
-
-    req = urllib.request.Request(
-        f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
-        data=bytes(body),
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            r.read()
-    except Exception as e:  # noqa: BLE001
-        print(f"[error] Invio screenshot fallito: {e}", file=sys.stderr)
+def read_current_page_rows(page) -> dict[str, dict[str, Any]]:
+    rows = {}
+    for tr in page.locator("tr").all():
+        cells = [clean_text(td.inner_text()) for td in tr.locator("td").all()]
+        if len(cells) < 3:
+            continue
+        row = parse_session(cells)
+        if row:
+            rows[session_key(row)] = row
+    return rows
 
 
-# --------------------------------------------------------------------------- #
-# Stato
-# --------------------------------------------------------------------------- #
-def load_state() -> dict:
-    if STATE_FILE.exists():
+def find_next_control(page):
+    """Individua il controllo di paginazione Successiva/Next, se presente."""
+    controls = page.locator("a, button, [role='button']")
+    for index in range(controls.count()):
+        control = controls.nth(index)
         try:
-            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
-    return {"rows": {}, "failures": 0, "last_ok": None, "first_run": True}
+            if not control.is_visible():
+                continue
+            text = clean_text(control.inner_text()).lower()
+            aria = (control.get_attribute("aria-label") or "").lower()
+            title = (control.get_attribute("title") or "").lower()
+            descriptor = f"{text} {aria} {title}"
+            if not ("successiv" in descriptor or "next" in descriptor):
+                continue
+            disabled = control.get_attribute("disabled") is not None
+            aria_disabled = (control.get_attribute("aria-disabled") or "").lower() == "true"
+            classes = (control.get_attribute("class") or "").lower()
+            parent_classes = (control.locator("xpath=..").get_attribute("class") or "").lower()
+            if disabled or aria_disabled or "disabled" in classes or "disabled" in parent_classes:
+                return None
+            if not control.is_enabled():
+                return None
+            return control
+        except Exception:
+            continue
+    return None
 
 
-def save_state(state: dict) -> None:
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
-
-
-# --------------------------------------------------------------------------- #
-# Scraping
-# --------------------------------------------------------------------------- #
-def scrape() -> dict[str, dict]:
-    """Restituisce {chiave_sessione: {label, data, ora, luogo, liberi, totali}}."""
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        ctx = browser.new_context(
+def scrape() -> dict[str, dict[str, Any]]:
+    """Legge tutte le pagine della tabella; fallisce se la lettura è incompleta."""
+    all_rows = {}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context(
             locale="it-IT",
             timezone_id="Europe/Rome",
-            viewport={"width": 1400, "height": 1800},
+            viewport={"width": 1440, "height": 1800},
             user_agent=(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                 "(KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
             ),
         )
-        page = ctx.new_page()
-        page.goto(URL, wait_until="networkidle", timeout=90_000)
-        page.wait_for_timeout(4000)  # margine per tabelle popolate dopo il networkidle
+        page = context.new_page()
+        page.set_default_timeout(15_000)
+        try:
+            page.goto(URL, wait_until="domcontentloaded", timeout=60_000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=12_000)
+            except PlaywrightTimeoutError:
+                pass
+            page.wait_for_timeout(2500)
+            page.screenshot(path=str(SCREENSHOT), full_page=True)
 
-        rows_raw = []
-        for tr in page.query_selector_all("tr"):
-            cells = [
-                " ".join((td.inner_text() or "").split())
-                for td in tr.query_selector_all("td")
-            ]
-            if len(cells) >= 3 and any(c for c in cells):
-                rows_raw.append(cells)
+            seen_pages = set()
+            for page_number in range(1, MAX_PAGES + 1):
+                current = read_current_page_rows(page)
+                if not current:
+                    if not all_rows:
+                        body = clean_text(page.locator("body").inner_text())[:700]
+                        raise RuntimeError(
+                            "Nessuna sessione riconosciuta nella tabella. "
+                            f"Possibile modifica del portale. Contenuto iniziale: {body}"
+                        )
+                    break
 
-        page.screenshot(path=str(SCREENSHOT), full_page=True)
-        browser.close()
+                fingerprint = tuple(sorted(current.keys()))
+                if fingerprint in seen_pages:
+                    raise RuntimeError("La paginazione ha riproposto una pagina già letta.")
+                seen_pages.add(fingerprint)
+                all_rows.update(current)
 
-    sessioni: dict[str, dict] = {}
-    for cells in rows_raw:
-        liberi = totali = None
-        data = ora = None
-        for c in cells:
-            if liberi is None and (m := POSTI_RE.match(c)):
-                liberi, totali = int(m.group(1)), int(m.group(2))
-            elif data is None and (m := DATA_RE.match(c)):
-                data = m.group(1)
-            elif ora is None and (m := ORA_RE.match(c)):
-                ora = m.group(1)
+                next_control = find_next_control(page)
+                if next_control is None:
+                    break
+                if page_number == MAX_PAGES:
+                    raise RuntimeError(f"Superato il limite di sicurezza di {MAX_PAGES} pagine.")
 
-        # una riga valida ha almeno la data; senza posti non e' la tabella giusta
-        if data is None or liberi is None:
-            continue
+                next_control.click()
+                page.wait_for_timeout(PAGE_SETTLE_MS)
+                next_rows = read_current_page_rows(page)
+                next_fingerprint = tuple(sorted(next_rows.keys()))
+                if not next_fingerprint or next_fingerprint == fingerprint:
+                    raise RuntimeError("Il controllo Successiva non ha caricato una nuova pagina.")
 
-        label = cells[0] if cells[0] else f"{data} {ora or ''}".strip()
-        luogo = next(
-            (c for c in cells if "," in c and not DATA_RE.match(c) and len(c) > 5), ""
-        )
-        key = f"{data}|{ora or ''}|{label}"
-        sessioni[key] = {
-            "label": label,
-            "data": data,
-            "ora": ora or "",
-            "luogo": luogo,
-            "liberi": liberi,
-            "totali": totali,
-        }
-    return sessioni
+            return all_rows
+        finally:
+            context.close()
+            browser.close()
 
 
-# --------------------------------------------------------------------------- #
-# Formattazione
-# --------------------------------------------------------------------------- #
-def ordina(row: dict):
-    """Chiave di ordinamento cronologico: anno, mese, giorno, ora."""
+def telegram_request(method: str, data: dict[str, str], timeout: int = 30) -> dict[str, Any]:
+    endpoint = f"https://api.telegram.org/bot{TG_TOKEN}/{method}"
+    request = urllib.request.Request(endpoint, data=urllib.parse.urlencode(data).encode("utf-8"))
     try:
-        g, m, a = re.split(r"[/-]", row["data"])
-        a = int(a)
-        if a < 100:
-            a += 2000
-        return (a, int(m), int(g), row.get("ora", ""))
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Telegram non raggiungibile: {exc}") from exc
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram ha rifiutato il messaggio: {result}")
+    return result
+
+
+def split_message(message: str, limit: int = 3900) -> list[str]:
+    chunks = []
+    remaining = message
+    while len(remaining) > limit:
+        cut = remaining.rfind("\n", 0, limit)
+        if cut < limit // 2:
+            cut = limit
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:].lstrip("\n")
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
+def tg_send(message: str, photo: Path | None = None) -> None:
+    if not TG_TOKEN or not TG_CHAT:
+        raise RuntimeError("Mancano i GitHub Secrets TELEGRAM_TOKEN e/o TELEGRAM_CHAT_ID.")
+
+    for chunk in split_message(message):
+        telegram_request(
+            "sendMessage",
+            {
+                "chat_id": TG_CHAT,
+                "text": chunk,
+                "parse_mode": "HTML",
+                "disable_web_page_preview": "true",
+            },
+        )
+
+    # La foto è diagnostica: la mancata consegna dello screenshot non annulla il testo.
+    if photo and photo.exists():
+        try:
+            boundary = "----monitorboundary7d91"
+            body = bytearray()
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(b'Content-Disposition: form-data; name="chat_id"\r\n\r\n')
+            body.extend(f"{TG_CHAT}\r\n".encode())
+            body.extend(f"--{boundary}\r\n".encode())
+            body.extend(
+                b'Content-Disposition: form-data; name="photo"; filename="pagina.png"\r\n'
+                b"Content-Type: image/png\r\n\r\n"
+            )
+            body.extend(photo.read_bytes())
+            body.extend(f"\r\n--{boundary}--\r\n".encode())
+            request = urllib.request.Request(
+                f"https://api.telegram.org/bot{TG_TOKEN}/sendPhoto",
+                data=bytes(body),
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            )
+            with urllib.request.urlopen(request, timeout=60) as response:
+                result = json.loads(response.read().decode("utf-8"))
+            if not result.get("ok"):
+                print(f"[warn] Telegram non ha inviato lo screenshot: {result}", file=sys.stderr)
+        except Exception as exc:
+            print(f"[warn] Invio screenshot non riuscito: {exc}", file=sys.stderr)
+
+
+def load_state() -> dict[str, Any]:
+    if not STATE_FILE.exists():
+        return {"schema_version": STATE_SCHEMA_VERSION, "rows": {}, "failures": 0, "first_run": True}
+    try:
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        raise RuntimeError(f"Snapshot non leggibile ({STATE_FILE}): {exc}") from exc
+    if not isinstance(state, dict):
+        raise RuntimeError("Formato dello snapshot non valido.")
+    state["rows"] = normalize_saved_rows(state.get("rows", {}))
+    state["schema_version"] = STATE_SCHEMA_VERSION
+    state.setdefault("failures", 0)
+    state.setdefault("first_run", not bool(state["rows"]))
+    return state
+
+
+def save_state(state: dict[str, Any]) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schema_version": STATE_SCHEMA_VERSION,
+        "rows": state.get("rows", {}),
+        "failures": int(state.get("failures", 0)),
+        "first_run": bool(state.get("first_run", False)),
+    }
+    temporary = STATE_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(STATE_FILE)
+
+
+def fmt(row: dict[str, Any]) -> str:
+    date = html.escape(str(row.get("data", "")))
+    hour = html.escape(str(row.get("ora", "")))
+    label = html.escape(str(row.get("label", "")))
+    free, total = int(row.get("liberi", 0)), int(row.get("totali", 0))
+    place = html.escape(str(row.get("luogo", "")))
+    result = date + (f" ore {hour}" if hour else "")
+    if label and label not in result:
+        result += f" — {label}"
+    if place:
+        result += f" ({place})"
+    return f"{result} <b>[{free}/{total} posti liberi]</b>"
+
+
+def sort_key(row: dict[str, Any]) -> tuple[int, int, int, str]:
+    try:
+        date = datetime.strptime(str(row["data"]), "%d/%m/%Y")
+        return date.year, date.month, date.day, str(row.get("ora", ""))
     except (ValueError, KeyError):
-        return (9999, 99, 99, row.get("ora", ""))
+        return 9999, 99, 99, str(row.get("ora", ""))
 
 
-def fmt(row: dict) -> str:
-    base = f"{row['data']}"
-    if row["ora"]:
-        base += f" ore {row['ora']}"
-    if row["label"] and row["label"] not in base:
-        base += f" — {row['label']}"
-    return f"{base} <b>[{row['liberi']}/{row['totali']} liberi]</b>"
+def compare_rows(old: dict[str, dict[str, Any]], new: dict[str, dict[str, Any]]) -> dict[str, list[Any]]:
+    added = [new[key] for key in new.keys() - old.keys()]
+    removed = [old[key] for key in old.keys() - new.keys()]
+    seats_up, seats_down, metadata = [], [], []
+
+    for key in new.keys() & old.keys():
+        before, after = old[key], new[key]
+        old_free, new_free = int(before.get("liberi", 0)), int(after.get("liberi", 0))
+        if new_free > old_free:
+            seats_up.append((after, old_free, new_free))
+        elif new_free < old_free:
+            seats_down.append((after, old_free, new_free))
+
+        changed_fields = []
+        for field, label in (("label", "descrizione"), ("luogo", "luogo"), ("totali", "capienza")):
+            if before.get(field) != after.get(field):
+                changed_fields.append(label)
+        if changed_fields:
+            metadata.append((after, changed_fields))
+
+    return {
+        "added": sorted(added, key=sort_key),
+        "removed": sorted(removed, key=sort_key),
+        "seats_up": sorted(seats_up, key=lambda item: sort_key(item[0])),
+        "seats_down": sorted(seats_down, key=lambda item: sort_key(item[0])),
+        "metadata": sorted(metadata, key=lambda item: sort_key(item[0])),
+    }
 
 
-# --------------------------------------------------------------------------- #
-# Main
-# --------------------------------------------------------------------------- #
+def build_change_message(changes: dict[str, list[Any]], now: str, total_sessions: int) -> str:
+    parts = ["🔔 <b>VARIAZIONE SUL PORTALE ESAMI DI MILANO</b>", ""]
+    if changes["added"]:
+        parts += ["🆕 <b>NUOVE SESSIONI PUBBLICATE</b>"]
+        parts += [f"➕ {fmt(row)}" for row in changes["added"]]
+        parts.append("")
+    if changes["seats_up"]:
+        parts += ["🟢 <b>POSTI LIBERATI</b>"]
+        parts += [f"🟢 {fmt(row)} — disponibilità {before} → {after}" for row, before, after in changes["seats_up"]]
+        parts.append("")
+    if changes["seats_down"]:
+        parts += ["🟠 <b>POSTI OCCUPATI / DISPONIBILITÀ RIDOTTA</b>"]
+        parts += [f"🟠 {fmt(row)} — disponibilità {before} → {after}" for row, before, after in changes["seats_down"]]
+        parts.append("")
+    if changes["metadata"]:
+        parts += ["✏️ <b>ALTRE MODIFICHE</b>"]
+        parts += [f"✏️ {fmt(row)} — modificati: {', '.join(fields)}" for row, fields in changes["metadata"]]
+        parts.append("")
+    if changes["removed"]:
+        parts += ["⚪ <b>SESSIONI NON PIÙ PRESENTI NELL'ELENCO</b>"]
+        parts += [f"➖ {fmt(row)}" for row in changes["removed"]]
+        parts.append("")
+
+    available = [row for row in changes.get("_current_rows", []) if int(row.get("liberi", 0)) > 0]
+    if available:
+        parts += ["<b>Sessioni con posti disponibili adesso:</b>"]
+        parts += [f"👉 {fmt(row)}" for row in sorted(available, key=sort_key)]
+        parts.append("")
+
+    parts += [
+        f"Sessioni attualmente rilevate: {total_sessions}",
+        f"Controllo: {now}",
+        html.escape(URL),
+    ]
+    return "\n".join(parts)
+
+
+def record_failure(state: dict[str, Any], message: str, now: str) -> int:
+    failures = int(state.get("failures", 0)) + 1
+    # Avvisi progressivi: non intasare Telegram in caso di disservizio prolungato.
+    if failures in (3, 12, 48) or (failures > 48 and failures % 48 == 0):
+        tg_send(
+            "⚠️ <b>Monitor esame: problemi di lettura del portale.</b>\n"
+            f"Controlli consecutivi falliti: {failures}.\n"
+            f"Ultimo errore: {html.escape(message[:700])}\n"
+            f"Ora: {now}\n{html.escape(URL)}"
+        )
+    state["failures"] = failures
+    save_state(state)
+    print(f"[error] Controllo fallito #{failures}: {message}", file=sys.stderr)
+    return 0
+
+
 def main() -> int:
+    now = datetime.now(TZ_ITALIA).strftime("%d/%m/%Y %H:%M:%S")
     state = load_state()
-    now = datetime.now(TZ_ITALIA).strftime("%d/%m/%Y %H:%M")
+    if not TG_TOKEN or not TG_CHAT:
+        print("[error] Configura TELEGRAM_TOKEN e TELEGRAM_CHAT_ID nei GitHub Secrets.", file=sys.stderr)
+        return 1
 
     try:
         rows = scrape()
-    except Exception as e:  # noqa: BLE001
-        state["failures"] = state.get("failures", 0) + 1
-        save_state(state)
-        print(f"[error] Scraping fallito ({state['failures']}): {e}", file=sys.stderr)
-        if state["failures"] in (3, 12, 48):
-            tg_send(
-                f"⚠️ <b>Monitor esame: {state['failures']} controlli falliti di fila.</b>\n"
-                f"Il silenzio potrebbe non significare 'nessuna data nuova'.\n"
-                f"Ultimo errore: {type(e).__name__}\n{URL}"
-            )
-        return 0
+        if not rows:
+            raise RuntimeError("La lettura è terminata senza sessioni d'esame.")
+    except Exception as exc:
+        try:
+            return record_failure(state, f"{type(exc).__name__}: {exc}", now)
+        except Exception as notify_exc:
+            print(f"[error] Impossibile notificare/salvare il fallimento: {notify_exc}", file=sys.stderr)
+            return 1
 
-    if not rows:
-        state["failures"] = state.get("failures", 0) + 1
-        save_state(state)
-        print("[warn] Nessuna riga trovata nella tabella", file=sys.stderr)
-        if state["failures"] == 3:
-            tg_send(
-                "⚠️ <b>Monitor esame: la pagina si carica ma la tabella è vuota.</b>\n"
-                "Probabile cambio di struttura del portale: controlla a mano.\n"
-                f"{URL}"
-            )
-        return 0
+    old = normalize_saved_rows(state.get("rows", {}))
+    current = normalize_saved_rows(rows)
 
-    old = state.get("rows", {})
-    state.update({"rows": rows, "failures": 0, "last_ok": now})
-
-    # --- primo avvio: fotografia iniziale, nessuna allerta ------------------ #
     if state.get("first_run") or not old:
-        state["first_run"] = False
-        save_state(state)
-        elenco = "\n".join(f"• {fmt(r)}" for r in sorted(rows.values(), key=ordina))
+        listing = "\n".join(f"• {fmt(row)}" for row in sorted(current.values(), key=sort_key))
         tg_send(
-            f"✅ <b>Monitor attivo</b> — {len(rows)} sessioni in pagina.\n"
-            f"Controlli ogni 15 minuti, 9-18, lun-ven.\n\n{elenco}\n\n{URL}",
+            "✅ <b>Monitor esame attivato.</b>\n"
+            "Controllo programmato ogni 15 minuti, tutti i giorni.\n"
+            f"Ho rilevato {len(current)} sessioni su tutte le pagine.\n\n"
+            f"{listing}\n\n{html.escape(URL)}",
             SCREENSHOT,
         )
+        state.update({"rows": current, "failures": 0, "first_run": False})
+        save_state(state)
+        print(f"[ok] Prima acquisizione completata: {len(current)} sessioni.")
         return 0
 
-    save_state(state)
-
-    nuove = [r for k, r in rows.items() if k not in old]
-    sparite = [r for k, r in old.items() if k not in rows]
-    liberati = [
-        r
-        for k, r in rows.items()
-        if k in old and r["liberi"] > old[k].get("liberi", 0)
-    ]
-
-    if not (nuove or sparite or liberati):
-        print(f"[ok] Nessuna variazione ({now}) — {len(rows)} sessioni")
-        return 0
-
-    if nuove:
-        titolo = "🆕 <b>NUOVA DATA D'ESAME PUBBLICATA</b>"
-    elif liberati:
-        titolo = "🟢 <b>SI SONO LIBERATI DEI POSTI</b>"
+    changes = compare_rows(old, current)
+    has_changes = any(changes.values())
+    if has_changes:
+        changes["_current_rows"] = list(current.values())
+        tg_send(build_change_message(changes, now, len(current)), SCREENSHOT)
+        print(
+            "[alert] "
+            f"nuove={len(changes['added'])}, "
+            f"posti_liberati={len(changes['seats_up'])}, "
+            f"posti_occupati={len(changes['seats_down'])}, "
+            f"altre_modifiche={len(changes['metadata'])}, "
+            f"sparite={len(changes['removed'])}"
+        )
     else:
-        titolo = "🔔 <b>La tabella esami è cambiata</b>"
+        print(f"[ok] Nessuna variazione ({now}) — {len(current)} sessioni.")
 
-    msg = [titolo, ""]
-    if nuove:
-        msg.append("<b>Sessioni nuove:</b>")
-        msg += [f"➕ {fmt(r)}" for r in sorted(nuove, key=ordina)]
-        msg.append("")
-    if liberati:
-        msg.append("<b>Posti liberati:</b>")
-        msg += [f"🟢 {fmt(r)}" for r in sorted(liberati, key=ordina)]
-        msg.append("")
-    if sparite:
-        msg.append("<b>Non più in elenco:</b>")
-        msg += [f"➖ {fmt(r)}" for r in sorted(sparite, key=ordina)]
-        msg.append("")
-
-    disponibili = [r for r in rows.values() if r["liberi"] > 0]
-    if disponibili:
-        msg.append("<b>Prenotabili ora:</b>")
-        msg += [f"👉 {fmt(r)}" for r in sorted(disponibili, key=ordina)]
-    else:
-        msg.append("<i>Al momento nessuna sessione ha posti liberi.</i>")
-
-    msg += ["", URL, f"<i>Controllo delle {now}</i>"]
-    tg_send("\n".join(msg), SCREENSHOT)
-    print(f"[alert] nuove={len(nuove)} liberati={len(liberati)} sparite={len(sparite)}")
+    # Lo snapshot si aggiorna solo dopo la consegna Telegram quando c'è una variazione.
+    if state.get("failures", 0) != 0 or has_changes:
+        state.update({"rows": current, "failures": 0, "first_run": False})
+        save_state(state)
     return 0
 
 
