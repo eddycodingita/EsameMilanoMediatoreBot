@@ -5,6 +5,8 @@ on:
   # per ridurre il rischio di ritardi nei picchi di carico di GitHub.
   schedule:
     - cron: "3,18,33,48 * * * *"
+  repository_dispatch:
+    types: [check-esame]
   workflow_dispatch:
 
 permissions:
