@@ -1,78 +1,54 @@
 {
+  "schema_version": 2,
   "failures": 0,
   "first_run": false,
-  "last_ok": "29/09/2026 11:20",
   "rows": {
-    "01/10/2026|09:15|Esame Mediatori Immobiliari 01/10/'26 Mattina": {
-      "data": "01/10/2026",
-      "label": "Esame Mediatori Immobiliari 01/10/'26 Mattina",
-      "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
+    "02/12/2026|09:15": {
+      "data": "02/12/2026",
       "ora": "09:15",
+      "label": "Esame Mediatori Immobiliari 02/12/'26 Mattina",
+      "luogo": "Milano, Via Meravigli 9/B",
+      "liberi": 0,
+      "totali": 11
+    },
+    "15/12/2026|09:15": {
+      "data": "15/12/2026",
+      "ora": "09:15",
+      "label": "Esame Mediatori Immobiliari 15/12/'26 Mattina",
+      "luogo": "Milano, Via Meravigli 9/B",
+      "liberi": 0,
       "totali": 10
     },
-    "07/10/2026|09:15|Esame Mediatori Immobiliari 07/10/'26 Mattina": {
-      "data": "07/10/2026",
-      "label": "Esame Mediatori Immobiliari 07/10/'26 Mattina",
-      "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
-      "ora": "09:15",
-      "totali": 9
-    },
-    "08/10/2026|09:15|Esame Mediatori Immobiliari 08/10/'26 Mattina": {
-      "data": "08/10/2026",
-      "label": "Esame Mediatori Immobiliari 08/10/'26 Mattina",
-      "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
-      "ora": "09:15",
-      "totali": 10
-    },
-    "08/10/2026|14:15|Esame Mediatori Immobiliari 08/10/'26 Pomeriggio": {
-      "data": "08/10/2026",
-      "label": "Esame Mediatori Immobiliari 08/10/'26 Pomeriggio",
-      "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
+    "15/12/2026|14:15": {
+      "data": "15/12/2026",
       "ora": "14:15",
+      "label": "Esame Mediatori Immobiliari 15/12/'26 Pomeriggio",
+      "luogo": "Milano, Via Meravigli 9/B",
+      "liberi": 0,
       "totali": 10
     },
-    "13/10/2026|14:15|Esame Mediatori Immobiliari 13/10/'26 Pomeriggio": {
-      "data": "13/10/2026",
-      "label": "Esame Mediatori Immobiliari 13/10/'26 Pomeriggio",
-      "liberi": 0,
+    "16/12/2026|09:15": {
+      "data": "16/12/2026",
+      "ora": "09:15",
+      "label": "Esame Mediatori Immobiliari 16/12/'26 Mattina",
       "luogo": "Milano, Via Meravigli 9/B",
+      "liberi": 0,
+      "totali": 10
+    },
+    "16/12/2026|14:15": {
+      "data": "16/12/2026",
       "ora": "14:15",
+      "label": "Esame Mediatori Immobiliari 16/12/'26 Pomeriggio",
+      "luogo": "Milano, Via Meravigli 9/B",
+      "liberi": 0,
       "totali": 10
     },
-    "14/10/2026|09:15|Esame Mediatori Immobiliari 14/10/'26 Mattina": {
-      "data": "14/10/2026",
-      "label": "Esame Mediatori Immobiliari 14/10/'26 Mattina",
-      "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
+    "17/12/2026|09:15": {
+      "data": "17/12/2026",
       "ora": "09:15",
-      "totali": 10
-    },
-    "15/10/2026|09:15|Esame Mediatori Immobiliari 15/10/'26 Mattina": {
-      "data": "15/10/2026",
-      "label": "Esame Mediatori Immobiliari 15/10/'26 Mattina",
-      "liberi": 0,
+      "label": "Esame Mediatori Immobiliari 17/12/'26 Mattina",
       "luogo": "Milano, Via Meravigli 9/B",
-      "ora": "09:15",
-      "totali": 10
-    },
-    "30/09/2026|09:15|Esame Mediatori Immobiliari 30/09/'26 Mattina": {
-      "data": "30/09/2026",
-      "label": "Esame Mediatori Immobiliari 30/09/'26 Mattina",
       "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
-      "ora": "09:15",
-      "totali": 10
-    },
-    "30/09/2026|14:15|Esame Mediatori Immobiliari 30/09/'26 Pomeriggio": {
-      "data": "30/09/2026",
-      "label": "Esame Mediatori Immobiliari 30/09/'26 Pomeriggio",
-      "liberi": 0,
-      "luogo": "Milano, Via Meravigli 9/B",
-      "ora": "14:15",
       "totali": 10
     }
   }
