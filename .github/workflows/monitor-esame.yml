@@ -1,10 +1,10 @@
 name: Monitor esame mediatori
 
 on:
-  # 4 controlli per ora, distanziati di 15 minuti. Minuti diversi da :00
-  # per ridurre il rischio di ritardi nei picchi di carico di GitHub.
+  # 6 controlli per ora, distanziati di 10 minuti. Evita il minuto :00,
+  # spesso soggetto a maggiore congestione delle pianificazioni GitHub.
   schedule:
-    - cron: "3,18,33,48 * * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
   repository_dispatch:
     types: [check-esame]
   workflow_dispatch:
