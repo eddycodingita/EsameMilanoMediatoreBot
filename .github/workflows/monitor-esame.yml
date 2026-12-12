@@ -1,13 +1,6 @@
 name: Monitor esame mediatori
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/monitor-esame.yml"
-      - "monitor.py"
-      - "tests/**"
-      - "requirements.txt"
   # Controllo ordinario ogni 15 minuti.
   # Il 23/12/2026: controllo ogni 5 minuti dalle 08:00 alle 19:00 (Europe/Rome).
   # GitHub usa UTC: 07:00-17:55 UTC, più l'ultimo controllo alle 18:00 UTC.
