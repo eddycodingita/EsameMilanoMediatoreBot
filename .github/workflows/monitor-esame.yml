@@ -2,7 +2,6 @@ name: Monitor esame mediatori
 
 on:
   # Controllo ordinario ogni 15 minuti.
-  # Controllo ordinario ogni 15 minuti.
   # Il 23/12/2026 la pianificazione è affidata al timer esterno Apps Script.
   schedule:
     - cron: "3,18,33,48 * * * *"
@@ -22,7 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Limita la pianificazione speciale al 23 dicembre 2026
+      - name: Salta il controllo GitHub ordinario il 23 dicembre 2026
         id: schedule_guard
         env:
           SCHEDULE_CRON: ${{ github.event.schedule }}
