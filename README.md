@@ -60,7 +60,7 @@ Il primo avvio del bot invia la fotografia iniziale se state/snapshot.json è vu
 - Legge tutte le pagine della tabella. Se la paginazione sembra bloccata o restituisce una pagina già vista, considera il controllo incompleto e non sostituisce lo snapshot.
 - Confronta le sessioni tramite data e orario, così una modifica alla descrizione non viene confusa con una nuova sessione.
 - Invia notifiche separate per nuove sessioni, posti liberati, posti occupati, modifiche dei dettagli e sessioni non più presenti.
-- Dopo 3 controlli falliti invia un avviso di problema; ripete poi gli avvisi a soglie progressive. I controlli falliti vengono marcati come falliti in GitHub Actions, invece di apparire come esecuzioni riuscite.
+- Dopo 3 controlli falliti invia un avviso di problema; ripete poi gli avvisi a soglie progressive. I controlli falliti vengono marcati come falliti in GitHub Actions e il contatore viene salvato anche quando il controllo non riesce.
 - Esegue i test automatici prima di ogni controllo del portale.
 - Commette state/snapshot.json solo quando cambia, evitando un commit a ogni esecuzione senza novità.
 
