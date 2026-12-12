@@ -84,7 +84,7 @@ jobs:
         run: python monitor.py
 
       - name: Salva lo snapshot solo se è cambiato
-        if: steps.schedule_guard.outputs.skip != 'true' && success()
+        if: always() && steps.schedule_guard.outputs.skip != 'true' && (steps.monitor.outcome == 'success' || steps.monitor.outputs.state_updated == 'true')
         env:
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
