@@ -27,9 +27,14 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           TODAY="$(TZ=Europe/Rome date +%F)"
-          if [[ "$TODAY" == "2026-12-23" && "$SCHEDULE_CRON" == "3,18,33,48 * * * *" ]]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Oggi è attiva la finestra speciale: salto il controllo ordinario."
+          if [[ "$TODAY" == "2026-12-23" ]]; then
+            NOW="$(TZ=Europe/Rome date +%H:%M)"
+            if [[ "$NOW" < "08:00" || "$NOW" > "19:00" ]]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "Fuori dalla finestra 08:00-19:00 del 23/12: controllo GitHub di riserva saltato."
+            else
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
