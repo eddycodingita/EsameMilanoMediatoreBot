@@ -35,6 +35,14 @@ STATE_SCHEMA_VERSION = 2
 TG_TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
+
+def set_github_output(name: str, value: str) -> None:
+    """Scrive un output del passo GitHub Actions, se eseguito su GitHub."""
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as output_file:
+            output_file.write(f"{name}={value}\n")
+
 POSTI_RE = re.compile(r"^\s*(\d+)\s*/\s*(\d+)\s*$")
 DATA_RE = re.compile(r"^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\s*$")
 DATA_IN_LABEL_RE = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-]['’]?(\d{2,4})")
@@ -432,6 +440,10 @@ def build_change_message(changes: dict[str, list[Any]], now: str, total_sessions
 
 def record_failure(state: dict[str, Any], message: str, now: str) -> int:
     failures = int(state.get("failures", 0)) + 1
+    state["failures"] = failures
+    # Salva subito il contatore, anche se Telegram fosse momentaneamente irraggiungibile.
+    save_state(state)
+
     # Avvisi progressivi: non intasare Telegram in caso di disservizio prolungato.
     if failures in (3, 12, 48) or (failures > 48 and failures % 48 == 0):
         tg_send(
@@ -440,11 +452,12 @@ def record_failure(state: dict[str, Any], message: str, now: str) -> int:
             f"Ultimo errore: {html.escape(message[:700])}\n"
             f"Ora: {now}\n{html.escape(URL)}"
         )
-    state["failures"] = failures
-    save_state(state)
-    print(f"[error] Controllo fallito #{failures}: {message}", file=sys.stderr)
-    return 0
 
+    # Il controllo fallito deve risultare rosso in GitHub Actions, non verde.
+    # Il workflow evita un secondo avviso Telegram per questi errori già gestiti.
+    set_github_output("handled_failure", "true")
+    print(f"[error] Controllo fallito #{failures}: {message}", file=sys.stderr)
+    return 1
 
 def main() -> int:
     now = datetime.now(TZ_ITALIA).strftime("%d/%m/%Y %H:%M:%S")
