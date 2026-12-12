@@ -19,10 +19,11 @@ Lo snapshot viene aggiornato **solo dopo l'invio riuscito della notifica Telegra
 
 - **Regime ordinario:** un controllo ogni 15 minuti, tutti i giorni.
 - **23 dicembre 2026:** un controllo esterno ogni 5 minuti dalle **08:00 alle 19:00**, ora italiana, tramite Google Apps Script.
-- Il cron ordinario GitHub viene saltato il 23 dicembre, per evitare esecuzioni duplicate.
+- GitHub mantiene anche il proprio controllo ogni 15 minuti come riserva indipendente, limitato alla stessa fascia oraria.
+- Le sovrapposizioni non generano notifiche duplicate se lo snapshot è già aggiornato.
 - Il timer Apps Script si disattiva automaticamente dopo le 19:00.
 
-> Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per questo il 23 dicembre il cron GitHub ordinario viene sospeso e il controllo ogni 5 minuti è affidato a Google Apps Script, che richiama `repository_dispatch`. Il timer esterno deve essere installato e verificato prima della data.
+> Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per questo il 23 dicembre il controllo principale ogni 5 minuti è affidato a Google Apps Script, che richiama `repository_dispatch`; GitHub mantiene un controllo ogni 15 minuti come riserva. Il timer esterno deve essere installato e verificato prima della data.
 
 ## Timer esterno gratuito per il 23 dicembre 2026
 
