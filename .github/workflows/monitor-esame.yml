@@ -27,7 +27,7 @@ jobs:
       - name: Limita la pianificazione speciale al 23 dicembre 2026
         id: schedule_guard
         env:
-          SCHEDULE_CRON: \${{ github.event.schedule }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           TODAY="$(TZ=Europe/Rome date +%F)"
           if [[ "$TODAY" == "2026-12-23" && "$SCHEDULE_CRON" == "3,18,33,48 * * * *" ]]; then
@@ -40,7 +40,8 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Scarica il repository
-        if: steps.schedule_guard.outputs.skip != 'true'        uses: actions/checkout@v4
+        if: steps.schedule_guard.outputs.skip != 'true'
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
@@ -78,8 +79,7 @@ jobs:
         run: python monitor.py
 
       - name: Salva lo snapshot solo se è cambiato
-        if: steps.schedule_guard.outputs.skip != 'true'
-        if: success()
+        if: steps.schedule_guard.outputs.skip != 'true' && success()
         env:
           BRANCH_NAME: ${{ github.ref_name }}
         run: |
@@ -106,7 +106,6 @@ jobs:
 
       - name: Avviso errore workflow su Telegram
         if: failure() && steps.schedule_guard.outputs.skip != 'true' && steps.monitor.outputs.handled_failure != 'true'
-        if: failure()
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
