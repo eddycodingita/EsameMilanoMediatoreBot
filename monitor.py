@@ -441,8 +441,9 @@ def build_change_message(changes: dict[str, list[Any]], now: str, total_sessions
 def record_failure(state: dict[str, Any], message: str, now: str) -> int:
     failures = int(state.get("failures", 0)) + 1
     state["failures"] = failures
-    # Salva subito il contatore, anche se Telegram fosse momentaneamente irraggiungibile.
+    # Persiste il contatore prima di qualsiasi chiamata a Telegram.
     save_state(state)
+    set_github_output("state_updated", "true")
 
     # Avvisi progressivi: non intasare Telegram in caso di disservizio prolungato.
     if failures in (3, 12, 48) or (failures > 48 and failures % 48 == 0):
@@ -454,7 +455,7 @@ def record_failure(state: dict[str, Any], message: str, now: str) -> int:
         )
 
     # Il controllo fallito deve risultare rosso in GitHub Actions, non verde.
-    # Il workflow evita un secondo avviso Telegram per questi errori già gestiti.
+    # Il workflow committa prima il contatore e non duplica gli avvisi già gestiti.
     set_github_output("handled_failure", "true")
     print(f"[error] Controllo fallito #{failures}: {message}", file=sys.stderr)
     return 1
