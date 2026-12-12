@@ -22,7 +22,7 @@ Lo snapshot viene aggiornato **solo dopo l'invio riuscito della notifica Telegra
 - Il controllo ordinario viene saltato il 23 dicembre 2026 per evitare esecuzioni aggiuntive fuori dalla finestra speciale.
 - Le due pianificazioni speciali sono limitate al 23/12/2026: negli anni successivi vengono ignorate automaticamente.
 
-> Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per la finestra critica del 23 dicembre è consigliabile affiancare un servizio esterno di schedulazione, come Google Cloud Scheduler, che richiami il trigger \`repository_dispatch\` del workflow e disponga di tentativi automatici in caso di errore.
+> Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per la finestra critica del 23 dicembre è consigliabile affiancare un servizio esterno di schedulazione, come Google Cloud Scheduler, che richiami il trigger `repository_dispatch` del workflow e disponga di tentativi automatici in caso di errore.
 
 ## 1. Crea il bot Telegram
 
