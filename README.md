@@ -17,11 +17,12 @@ Lo snapshot viene aggiornato **solo dopo l'invio riuscito della notifica Telegra
 
 ## Frequenza
 
-Il workflow usa il cron **3,18,33,48 * * * ***: quattro controlli ogni ora, a intervalli di 15 minuti, tutti i giorni e a tutte le ore. I minuti sono sfalsati rispetto all'inizio dell'ora per ridurre il rischio di ritardi nei picchi di carico di GitHub.
+- **Regime ordinario:** un controllo ogni 15 minuti, tutti i giorni.
+- **23 dicembre 2026:** un controllo ogni 5 minuti dalle **08:00 alle 19:00**, ora italiana. Gli orari sono convertiti in UTC nel file GitHub Actions.
+- Il controllo ordinario viene saltato il 23 dicembre 2026 per evitare esecuzioni aggiuntive fuori dalla finestra speciale.
+- Le due pianificazioni speciali sono limitate al 23/12/2026: negli anni successivi vengono ignorate automaticamente.
 
-GitHub Actions usa l'orario UTC per questo cron. Non essendoci una fascia oraria, il cambio tra ora solare e legale non modifica la frequenza.
-
-> Nota: GitHub non garantisce l'avvio al minuto esatto. I workflow pianificati possono essere ritardati nei periodi di carico elevato. Questo repository è pubblico: i runner standard GitHub-hosted per repository pubblici sono gratuiti. Le esecuzioni restano comunque soggette ai limiti e alle politiche della piattaforma.
+> Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per la finestra critica del 23 dicembre è consigliabile affiancare un servizio esterno di schedulazione, come Google Cloud Scheduler, che richiami il trigger \`repository_dispatch\` del workflow e disponga di tentativi automatici in caso di errore.
 
 ## 1. Crea il bot Telegram
 
@@ -59,7 +60,7 @@ Il primo avvio del bot invia la fotografia iniziale se state/snapshot.json è vu
 - Legge tutte le pagine della tabella. Se la paginazione sembra bloccata o restituisce una pagina già vista, considera il controllo incompleto e non sostituisce lo snapshot.
 - Confronta le sessioni tramite data e orario, così una modifica alla descrizione non viene confusa con una nuova sessione.
 - Invia notifiche separate per nuove sessioni, posti liberati, posti occupati, modifiche dei dettagli e sessioni non più presenti.
-- Dopo 3 controlli falliti invia un avviso di problema; ripete poi gli avvisi a soglie progressive per non intasare Telegram.
+- Dopo 3 controlli falliti invia un avviso di problema; ripete poi gli avvisi a soglie progressive. I controlli falliti vengono marcati come falliti in GitHub Actions, invece di apparire come esecuzioni riuscite.
 - Esegue i test automatici prima di ogni controllo del portale.
 - Commette state/snapshot.json solo quando cambia, evitando un commit a ogni esecuzione senza novità.
 
