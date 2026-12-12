@@ -2,12 +2,10 @@ name: Monitor esame mediatori
 
 on:
   # Controllo ordinario ogni 15 minuti.
-  # Il 23/12/2026: controllo ogni 5 minuti dalle 08:00 alle 19:00 (Europe/Rome).
-  # GitHub usa UTC: 07:00-17:55 UTC, più l'ultimo controllo alle 18:00 UTC.
+  # Controllo ordinario ogni 15 minuti.
+  # Il 23/12/2026 la pianificazione è affidata al timer esterno Apps Script.
   schedule:
     - cron: "3,18,33,48 * * * *"
-    - cron: "*/5 7-17 23 12 *"
-    - cron: "0 18 23 12 *"
   repository_dispatch:
     types: [check-esame]
   workflow_dispatch:
@@ -33,14 +31,6 @@ jobs:
           if [[ "$TODAY" == "2026-12-23" && "$SCHEDULE_CRON" == "3,18,33,48 * * * *" ]]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "Oggi è attiva la finestra speciale: salto il controllo ordinario."
-          elif [[ "$SCHEDULE_CRON" == "*/5 7-17 23 12 *" || "$SCHEDULE_CRON" == "0 18 23 12 *" ]]; then
-            NOW="$(TZ=Europe/Rome date +%H:%M)"
-            if [[ "$TODAY" != "2026-12-23" || "$NOW" > "19:00" ]]; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "Pianificazione speciale fuori dalla data o dalla fascia oraria prevista: nessun controllo eseguito."
-            else
-              echo "skip=false" >> "$GITHUB_OUTPUT"
-            fi
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
