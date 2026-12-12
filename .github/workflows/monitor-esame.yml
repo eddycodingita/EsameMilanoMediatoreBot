@@ -1,10 +1,13 @@
 name: Monitor esame mediatori
 
 on:
-  # 4 controlli per ora, distanziati di 15 minuti. Minuti diversi da :00
-  # per ridurre il rischio di ritardi nei picchi di carico di GitHub.
+  # Controllo ordinario ogni 15 minuti.
+  # Il 23/12/2026: controllo ogni 5 minuti dalle 08:00 alle 19:00 (Europe/Rome).
+  # GitHub usa UTC: 07:00-17:55 UTC, più l'ultimo controllo alle 18:00 UTC.
   schedule:
     - cron: "3,18,33,48 * * * *"
+    - cron: "*/5 7-17 23 12 *"
+    - cron: "0 18 23 12 *"
   repository_dispatch:
     types: [check-esame]
   workflow_dispatch:
@@ -21,39 +24,61 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - name: Limita la pianificazione speciale al 23 dicembre 2026
+        id: schedule_guard
+        env:
+          SCHEDULE_CRON: \${{ github.event.schedule }}
+        run: |
+          TODAY="$(TZ=Europe/Rome date +%F)"
+          if [[ "$TODAY" == "2026-12-23" && "$SCHEDULE_CRON" == "3,18,33,48 * * * *" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Oggi è attiva la finestra speciale: salto il controllo ordinario."
+          elif [[ "$TODAY" != "2026-12-23" && ( "$SCHEDULE_CRON" == "*/5 7-17 23 12 *" || "$SCHEDULE_CRON" == "0 18 23 12 *" ) ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "La finestra speciale è valida soltanto il 23/12/2026: nessun controllo eseguito."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Scarica il repository
-        uses: actions/checkout@v4
+        if: steps.schedule_guard.outputs.skip != 'true'        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Configura Python
+        if: steps.schedule_guard.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
 
       - name: Cache browser Playwright
+        if: steps.schedule_guard.outputs.skip != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-v1
 
       - name: Installa dipendenze
+        if: steps.schedule_guard.outputs.skip != 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           python -m playwright install --with-deps chromium
 
       - name: Esegui i test
+        if: steps.schedule_guard.outputs.skip != 'true'
         run: python -m unittest discover -s tests -v
 
       - name: Verifica il portale e invia eventuali notifiche
+        id: monitor
+        if: steps.schedule_guard.outputs.skip != 'true'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python monitor.py
 
       - name: Salva lo snapshot solo se è cambiato
+        if: steps.schedule_guard.outputs.skip != 'true'
         if: success()
         env:
           BRANCH_NAME: ${{ github.ref_name }}
@@ -80,6 +105,7 @@ jobs:
           exit 1
 
       - name: Avviso errore workflow su Telegram
+        if: failure() && steps.schedule_guard.outputs.skip != 'true' && steps.monitor.outputs.handled_failure != 'true'
         if: failure()
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
