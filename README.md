@@ -24,6 +24,39 @@ Lo snapshot viene aggiornato **solo dopo l'invio riuscito della notifica Telegra
 
 > Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per la finestra critica del 23 dicembre è consigliabile affiancare un servizio esterno di schedulazione, come Google Cloud Scheduler, che richiami il trigger `repository_dispatch` del workflow e disponga di tentativi automatici in caso di errore.
 
+## Timer esterno gratuito per il 23 dicembre 2026
+
+Per non dipendere soltanto dagli avvii programmati di GitHub Actions, è disponibile un timer esterno gratuito basato su Google Apps Script:
+
+- Codice: [apps-script/monitor-trigger.gs](https://github.com/eddycodingita/EsameMilanoMediatoreBot/blob/main/apps-script/monitor-trigger.gs)
+- Il timer si attiva ogni 5 minuti, ma non contatta GitHub prima del 23/12/2026.
+- Il 23 dicembre invia il trigger `repository_dispatch` soltanto tra le 08:00 e le 19:00, fuso `Europe/Rome`.
+- Dopo le 19:00 elimina automaticamente il proprio trigger.
+- GitHub Actions continua a eseguire il monitor Python e a inviare gli eventuali avvisi Telegram.
+
+### Installazione
+
+1. Apri [Google Apps Script](https://script.google.com/) e crea un nuovo progetto.
+2. Apri il file `apps-script/monitor-trigger.gs` dal repository, copia tutto il contenuto e incollalo in `Code.gs` nel progetto Apps Script.
+3. Su GitHub crea un **Fine-grained personal access token**:
+   - Resource owner: `eddycodingita`.
+   - Repository access: **Only select repositories** → `EsameMilanoMediatoreBot`.
+   - Repository permissions → **Contents: Read and write**.
+   - Imposta una scadenza che comprenda il 23 dicembre 2026.
+4. In Apps Script apri **Impostazioni progetto → Proprietà script** e aggiungi:
+   - Nome: `GITHUB_TOKEN`
+   - Valore: il token appena creato.
+5. Nell'editor seleziona `testGitHubConnection` e premi **Esegui**. Completa l'autorizzazione Google. Il test verifica il token e il repository senza avviare il monitor.
+6. Se il test è riuscito, seleziona `installMonitorScheduler` e premi **Esegui**. Autorizza trigger e richieste esterne. In **Attivatori** deve comparire `runMonitorScheduler` con frequenza ogni 5 minuti.
+
+### Collaudo facoltativo
+
+La funzione `testGitHubDispatch` invia subito un evento a GitHub e avvia davvero il controllo Python. Usala una sola volta per verificare il collegamento end-to-end: potrebbe generare una notifica Telegram se il portale presenta una variazione reale.
+
+Il timer può essere rimosso manualmente eseguendo `removeMonitorScheduler`. In condizioni normali si disattiva da solo dopo la finestra del 23 dicembre.
+
+**Importante:** Apps Script esegue il timer ogni 5 minuti, ma Google può ritardare leggermente gli orari dei trigger. Prima della data critica, verifica che `testGitHubConnection` sia riuscito e che il trigger risulti attivo. Le quote gratuite correnti di Apps Script per account consumer includono 90 minuti/giorno di runtime dei trigger e 20.000 chiamate URL Fetch al giorno; il timer usa circa 133 chiamate a GitHub il 23 dicembre, oltre alle esecuzioni inattive precedenti. Le quote possono cambiare. [Documentazione quote Google](https://developers.google.com/apps-script/guides/services/quotas) · [Documentazione trigger Google](https://developers.google.com/apps-script/guides/triggers/installable).
+
 ## 1. Crea il bot Telegram
 
 1. Su Telegram apri **@BotFather**, invia /newbot e segui la procedura.
