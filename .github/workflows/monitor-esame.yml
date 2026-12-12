@@ -2,9 +2,11 @@ name: Monitor esame mediatori
 
 on:
   # Controllo ordinario ogni 15 minuti.
-  # Il 23/12/2026 la pianificazione è affidata al timer esterno Apps Script.
+  # Il 23/12/2026 Apps Script è il timer principale; GitHub resta backup ogni 15 minuti.
+  # Aggiunge un controllo finale di riserva alle 19:00 (Europe/Rome = 18:00 UTC).
   schedule:
     - cron: "3,18,33,48 * * * *"
+    - cron: "0 18 23 12 *"
   repository_dispatch:
     types: [check-esame]
   workflow_dispatch:
