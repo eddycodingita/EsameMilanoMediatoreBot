@@ -1,11 +1,11 @@
 name: Monitor esame mediatori
 
 on:
-  # Backup GitHub solo il 23/12/2026: 08:03-18:48 (Europe/Rome).
-  # Il controllo finale delle 19:00 locali corrisponde alle 18:00 UTC.
+  # Backup GitHub ogni 5 minuti il 23/12/2026.
+  # GitHub usa UTC: 07:00-18:00 UTC corrisponde a 08:00-19:00 Europe/Rome.
+  # La guardia sottostante blocca tutti gli avvii dopo le 19:00 locali.
   schedule:
-    - cron: "3,18,33,48 7-17 23 12 *"
-    - cron: "0 18 23 12 *"
+    - cron: "*/5 7-18 23 12 *"
   repository_dispatch:
     types: [check-esame]
   workflow_dispatch:
