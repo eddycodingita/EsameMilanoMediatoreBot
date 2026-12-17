@@ -5,7 +5,7 @@
  * Il trigger invia un repository_dispatch a GitHub soltanto il 23/12/2026
  * tra le 08:00 e le 19:00, fuso Europe/Rome.
  *
- * Il codice NON legge il portale: GitHub Actions continua a eseguire monitor.py.
+ * Il codice NON legge il portale: GitHub Actions esegue monitor.py anche come backup pianificato ogni 5 minuti.
  *
  * Configurazione richiesta in Apps Script > Impostazioni progetto > Proprietà script:
  *   GITHUB_TOKEN = Fine-grained Personal Access Token, limitato a questo repository,
