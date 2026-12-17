@@ -17,13 +17,14 @@ Lo snapshot viene aggiornato **solo dopo l'invio riuscito della notifica Telegra
 
 ## Frequenza
 
-- **Regime ordinario:** un controllo ogni 15 minuti, tutti i giorni.
-- **23 dicembre 2026:** un controllo esterno ogni 5 minuti dalle **08:00 alle 19:00**, ora italiana, tramite Google Apps Script.
-- GitHub mantiene anche il proprio controllo ogni 15 minuti come riserva indipendente, limitato alla stessa fascia oraria.
+- **Nessun controllo del portale prima del 23 dicembre 2026.**
+- **23 dicembre 2026:** Google Apps Script è il controllo principale, ogni 5 minuti dalle **08:00 alle 19:00**, ora italiana.
+- GitHub Actions è il backup, ogni 15 minuti nella stessa finestra (con un controllo finale alle 19:00).
 - Le sovrapposizioni non generano notifiche duplicate se lo snapshot è già aggiornato.
 - Il timer Apps Script si disattiva automaticamente dopo le 19:00.
+- Anche gli avvii manuali e i `repository_dispatch` vengono bloccati fuori dalla finestra del 23 dicembre, dalle 08:00 alle 19:00 (Europe/Rome).
 
-> Nota importante: GitHub Actions può ritardare o perdere gli avvii pianificati nei periodi di carico elevato. Per questo il 23 dicembre il controllo principale ogni 5 minuti è affidato a Google Apps Script, che richiama `repository_dispatch`; GitHub mantiene un controllo ogni 15 minuti come riserva. Il timer esterno deve essere installato e verificato prima della data.
+> Nota importante: i cron GitHub sono programmati esclusivamente per il 23 dicembre 2026. Una protezione aggiuntiva controlla data e ora locali prima di scaricare il repository o visitare il portale. In questo modo nessun evento avviato fuori dalla finestra può eseguire il monitor Python. GitHub Actions può comunque subire ritardi nei periodi di carico elevato.
 
 ## Timer esterno gratuito per il 23 dicembre 2026
 
@@ -33,7 +34,7 @@ Per non dipendere soltanto dagli avvii programmati di GitHub Actions, è disponi
 - Il timer si attiva ogni 5 minuti, ma non contatta GitHub prima del 23/12/2026.
 - Il 23 dicembre invia il trigger `repository_dispatch` soltanto tra le 08:00 e le 19:00, fuso `Europe/Rome`.
 - Dopo le 19:00 elimina automaticamente il proprio trigger.
-- GitHub Actions continua a eseguire il monitor Python e a inviare gli eventuali avvisi Telegram.
+- GitHub Actions esegue il backup ogni 15 minuti esclusivamente il 23 dicembre, nella stessa finestra, e scarta ogni avvio fuori orario.
 
 ### Installazione
 
@@ -52,7 +53,7 @@ Per non dipendere soltanto dagli avvii programmati di GitHub Actions, è disponi
 
 ### Collaudo facoltativo
 
-La funzione `testGitHubDispatch` invia subito un evento a GitHub e avvia davvero il controllo Python. Usala una sola volta per verificare il collegamento end-to-end: potrebbe generare una notifica Telegram se il portale presenta una variazione reale.
+La funzione `testGitHubDispatch` invia subito un evento a GitHub. Il workflow lo accetta soltanto il 23 dicembre 2026 tra le 08:00 e le 19:00 (Europe/Rome); fuori da questa finestra l'avvio viene saltato prima di scaricare il repository o visitare il portale.
 
 Il timer può essere rimosso manualmente eseguendo `removeMonitorScheduler`. In condizioni normali si disattiva da solo dopo la finestra del 23 dicembre.
 
@@ -82,9 +83,9 @@ I Secrets già configurati nel repository restano invariati: non è necessario r
 
 1. Apri **Actions** e abilita i workflow, se GitHub lo richiede.
 2. Seleziona **Monitor esame mediatori**.
-3. Premi **Run workflow** per effettuare un controllo immediato.
-4. Se tutto funziona, il run termina correttamente. Le sessioni già presenti nello snapshot vengono trattate come baseline e non vengono segnalate nuovamente.
-5. Da quel momento il cron pianifica un controllo ogni 15 minuti.
+3. Prima del 23 dicembre, `Run workflow` viene intenzionalmente saltato: non visita il portale.
+4. Il 23 dicembre tra le 08:00 e le 19:00 (Europe/Rome), gli avvii pianificati e gli eventuali dispatch possono eseguire il controllo.
+5. Le sessioni già presenti nello snapshot vengono trattate come baseline e non vengono segnalate nuovamente.
 
 Il primo avvio del bot invia la fotografia iniziale se state/snapshot.json è vuoto. Nel repository è già presente una baseline iniziale ricostruita dalle schermate del portale condivise il 1° dicembre 2026.
 
@@ -117,4 +118,4 @@ Per eseguire il monitor localmente servono anche le variabili d'ambiente TELEGRA
 
 ## Limiti tecnici
 
-Il bot legge le informazioni pubblicamente visibili. Non effettua iscrizioni e non accede ad aree riservate. Il monitoraggio dipende dalla disponibilità del portale, di GitHub Actions e di Telegram; non è possibile garantire notifiche al secondo o una frequenza effettiva esattamente ogni 15 minuti.
+Il bot legge le informazioni pubblicamente visibili. Non effettua iscrizioni e non accede ad aree riservate. La finestra programmata è il 23 dicembre 2026 dalle 08:00 alle 19:00 (Europe/Rome). Il monitoraggio dipende dalla disponibilità del portale, di GitHub Actions, di Google Apps Script e di Telegram; non è possibile garantire notifiche al secondo o una frequenza effettiva esattamente ogni 5/15 minuti.
