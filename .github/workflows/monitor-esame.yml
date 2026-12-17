@@ -1,11 +1,10 @@
 name: Monitor esame mediatori
 
 on:
-  # Controllo ordinario ogni 15 minuti.
-  # Il 23/12/2026 Apps Script è il timer principale; GitHub resta backup ogni 15 minuti.
-  # Aggiunge un controllo finale di riserva alle 19:00 (Europe/Rome = 18:00 UTC).
+  # Backup GitHub solo il 23/12/2026: 08:03-18:48 (Europe/Rome).
+  # Il controllo finale delle 19:00 locali corrisponde alle 18:00 UTC.
   schedule:
-    - cron: "3,18,33,48 * * * *"
+    - cron: "3,18,33,48 7-17 23 12 *"
     - cron: "0 18 23 12 *"
   repository_dispatch:
     types: [check-esame]
@@ -23,23 +22,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Salta il controllo GitHub ordinario il 23 dicembre 2026
+      - name: Verifica finestra di monitoraggio (23 dicembre 2026, 08:00-19:00)
         id: schedule_guard
-        env:
-          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
-          TODAY="$(TZ=Europe/Rome date +%F)"
-          if [[ "$TODAY" == "2026-12-23" ]]; then
-            NOW="$(TZ=Europe/Rome date +%H:%M)"
-            if [[ "$NOW" < "08:00" || "$NOW" > "19:00" ]]; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "Fuori dalla finestra 08:00-19:00 del 23/12: controllo GitHub di riserva saltato."
-            else
-              echo "skip=false" >> "$GITHUB_OUTPUT"
-            fi
+          TARGET_DATE="2026-12-23"
+          NOW="$(TZ=Europe/Rome date '+%F %H:%M')"
+
+          # Protegge tutti i tipi di avvio: schedule, repository_dispatch e manuale.
+          # Fuori dalla finestra non viene scaricato il repository e il portale non viene visitato.
+          if [[ "$NOW" < "$TARGET_DATE 08:00" || "$NOW" > "$TARGET_DATE 19:00" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Monitor non avviato: fuori dalla finestra $TARGET_DATE 08:00-19:00 (Europe/Rome). Ora: $NOW"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "Finestra attiva: $NOW (Europe/Rome)."
           fi
+
       - name: Scarica il repository
         if: steps.schedule_guard.outputs.skip != 'true'
         uses: actions/checkout@v4
