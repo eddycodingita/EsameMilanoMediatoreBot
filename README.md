@@ -19,7 +19,7 @@ Lo snapshot viene aggiornato **solo dopo l'invio riuscito della notifica Telegra
 
 - **Nessun controllo del portale prima del 23 dicembre 2026.**
 - **23 dicembre 2026:** Google Apps Script è il controllo principale, ogni 5 minuti dalle **08:00 alle 19:00**, ora italiana.
-- GitHub Actions è il backup, ogni 15 minuti nella stessa finestra (con un controllo finale alle 19:00).
+- GitHub Actions è il backup, anch'esso ogni 5 minuti nella stessa finestra.
 - Le sovrapposizioni non generano notifiche duplicate se lo snapshot è già aggiornato.
 - Il timer Apps Script si disattiva automaticamente dopo le 19:00.
 - Anche gli avvii manuali e i `repository_dispatch` vengono bloccati fuori dalla finestra del 23 dicembre, dalle 08:00 alle 19:00 (Europe/Rome).
@@ -34,7 +34,7 @@ Per non dipendere soltanto dagli avvii programmati di GitHub Actions, è disponi
 - Il timer si attiva ogni 5 minuti, ma non contatta GitHub prima del 23/12/2026.
 - Il 23 dicembre invia il trigger `repository_dispatch` soltanto tra le 08:00 e le 19:00, fuso `Europe/Rome`.
 - Dopo le 19:00 elimina automaticamente il proprio trigger.
-- GitHub Actions esegue il backup ogni 15 minuti esclusivamente il 23 dicembre, nella stessa finestra, e scarta ogni avvio fuori orario.
+- GitHub Actions esegue il backup ogni 5 minuti esclusivamente il 23 dicembre, nella stessa finestra, e scarta ogni avvio fuori orario.
 
 ### Installazione
 
@@ -118,4 +118,4 @@ Per eseguire il monitor localmente servono anche le variabili d'ambiente TELEGRA
 
 ## Limiti tecnici
 
-Il bot legge le informazioni pubblicamente visibili. Non effettua iscrizioni e non accede ad aree riservate. La finestra programmata è il 23 dicembre 2026 dalle 08:00 alle 19:00 (Europe/Rome). Il monitoraggio dipende dalla disponibilità del portale, di GitHub Actions, di Google Apps Script e di Telegram; non è possibile garantire notifiche al secondo o una frequenza effettiva esattamente ogni 5/15 minuti.
+Il bot legge le informazioni pubblicamente visibili. Non effettua iscrizioni e non accede ad aree riservate. La finestra programmata è il 23 dicembre 2026 dalle 08:00 alle 19:00 (Europe/Rome). Il monitoraggio dipende dalla disponibilità del portale, di GitHub Actions, di Google Apps Script e di Telegram; non è possibile garantire notifiche al secondo o una frequenza effettiva esattamente ogni 5 minuti.
