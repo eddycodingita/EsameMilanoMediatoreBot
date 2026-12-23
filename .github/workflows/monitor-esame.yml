@@ -1,11 +1,11 @@
 name: Monitor esame mediatori
 
 on:
-  # Backup GitHub ogni 5 minuti il 23/12/2026.
+  # Backup GitHub ogni 5 minuti dal 23/12/2026 al 06/01/2027 inclusi.
   # GitHub usa UTC: 07:00-18:00 UTC corrisponde a 08:00-19:00 Europe/Rome.
-  # La guardia sottostante blocca tutti gli avvii dopo le 19:00 locali.
   schedule:
-    - cron: "*/5 7-18 23 12 *"
+    - cron: "*/5 7-18 23-31 12 *"
+    - cron: "*/5 7-18 1-6 1 *"
   repository_dispatch:
     types: [check-esame]
   workflow_dispatch:
@@ -22,20 +22,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - name: Verifica finestra di monitoraggio (23 dicembre 2026, 08:00-19:00)
+      - name: Verifica finestra di monitoraggio (23/12/2026–06/01/2027, 08:00-19:00)
         id: schedule_guard
         run: |
-          TARGET_DATE="2026-12-23"
+          START_DATE="2026-12-23"
+          END_DATE="2027-01-06"
           NOW="$(TZ=Europe/Rome date '+%F %H:%M')"
+          LOCAL_DATE="${NOW%% *}"
+          LOCAL_TIME="${NOW##* }"
 
           # Protegge tutti i tipi di avvio: schedule, repository_dispatch e manuale.
-          # Fuori dalla finestra non viene scaricato il repository e il portale non viene visitato.
-          if [[ "$NOW" < "$TARGET_DATE 08:00" || "$NOW" > "$TARGET_DATE 19:00" ]]; then
+          # Il confronto delle date ISO YYYY-MM-DD è cronologico e indipendente dal fuso UTC.
+          if [[ "$LOCAL_DATE" < "$START_DATE" || "$LOCAL_DATE" > "$END_DATE" || "$LOCAL_TIME" < "08:00" || "$LOCAL_TIME" > "19:00" ]]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "Monitor non avviato: fuori dalla finestra $TARGET_DATE 08:00-19:00 (Europe/Rome). Ora: $NOW"
+            echo "Monitor non avviato: fuori dal periodo $START_DATE–$END_DATE, fascia 08:00-19:00 (Europe/Rome). Ora: $NOW"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
-            echo "Finestra attiva: $NOW (Europe/Rome)."
+            echo "Finestra attiva: $NOW (Europe/Rome), periodo $START_DATE–$END_DATE."
           fi
 
       - name: Scarica il repository
