@@ -28,6 +28,8 @@ URL = "https://eolmi.infocamere.it/fnmiWeb/immobiliari?client=milano"
 STATE_FILE = Path("state/snapshot.json")
 SCREENSHOT = Path("screenshot.png")
 TZ_ITALIA = ZoneInfo("Europe/Rome")
+MONITOR_START_DATE = datetime(2026, 12, 23).date()
+MONITOR_END_DATE = datetime(2027, 1, 6).date()
 MAX_PAGES = 20
 PAGE_SETTLE_MS = 900
 STATE_SCHEMA_VERSION = 2
@@ -128,6 +130,19 @@ def parse_session(cells: list[str]) -> dict[str, Any] | None:
         "liberi": liberi,
         "totali": totali,
     }
+
+
+def filter_rows_by_monitor_period(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Mantiene esclusivamente le sessioni dal 23/12/2026 al 06/01/2027 inclusi."""
+    filtered = {}
+    for key, row in rows.items():
+        try:
+            session_date = datetime.strptime(str(row.get("data", "")), "%d/%m/%Y").date()
+        except ValueError:
+            continue
+        if MONITOR_START_DATE <= session_date <= MONITOR_END_DATE:
+            filtered[key] = row
+    return filtered
 
 
 def normalize_saved_rows(raw_rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -478,15 +493,18 @@ def main() -> int:
             print(f"[error] Impossibile notificare/salvare il fallimento: {notify_exc}", file=sys.stderr)
             return 1
 
-    old = normalize_saved_rows(state.get("rows", {}))
-    current = normalize_saved_rows(rows)
+    # Applica lo stesso intervallo allo snapshot precedente e ai dati appena letti,
+    # evitando falsi avvisi di rimozione per sessioni fuori dal periodo monitorato.
+    old = filter_rows_by_monitor_period(normalize_saved_rows(state.get("rows", {})))
+    current = filter_rows_by_monitor_period(normalize_saved_rows(rows))
 
     if state.get("first_run") or not old:
         listing = "\n".join(f"• {fmt(row)}" for row in sorted(current.values(), key=sort_key))
         tg_send(
             "✅ <b>Monitor esame attivato.</b>\n"
-            "Controllo programmato ogni 15 minuti, tutti i giorni.\n"
-            f"Ho rilevato {len(current)} sessioni su tutte le pagine.\n\n"
+            "Controllo ogni 5 minuti, dalle 08:00 alle 19:00 (Europe/Rome).\n"
+            "Periodo analizzato: 23/12/2026–06/01/2027 inclusi.\n"
+            f"Ho rilevato {len(current)} sessioni nel periodo su tutte le pagine.\n\n"
             f"{listing}\n\n{html.escape(URL)}",
             SCREENSHOT,
         )
