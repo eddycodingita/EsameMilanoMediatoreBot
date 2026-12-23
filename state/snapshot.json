@@ -5,7 +5,7 @@
     "12/01/2027|14:15": {
       "data": "12/01/2027",
       "label": "Esame Mediatori Immobiliari 12/01/'27 Pomeriggio",
-      "liberi": 1,
+      "liberi": 0,
       "luogo": "Milano, Via Meravigli 9/B",
       "ora": "14:15",
       "totali": 10
