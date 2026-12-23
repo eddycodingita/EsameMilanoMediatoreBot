@@ -2,7 +2,7 @@
  * Timer esterno gratuito per il monitor esame mediatori di Milano.
  *
  * Installa un trigger Apps Script ogni 5 minuti.
- * Il trigger invia un repository_dispatch a GitHub soltanto il 23/12/2026
+ * Il trigger invia repository_dispatch a GitHub dal 23/12/2026 al 06/01/2027
  * tra le 08:00 e le 19:00, fuso Europe/Rome.
  *
  * Il codice NON legge il portale: GitHub Actions esegue monitor.py anche come backup pianificato ogni 5 minuti.
@@ -18,6 +18,7 @@ const MONITOR_CONFIG = Object.freeze({
   eventType: "check-esame",
   timeZone: "Europe/Rome",
   targetDate: "2026-12-23",
+  endDate: "2027-01-06",
   startTime: "08:00",
   endTime: "19:00",
   triggerFunction: "runMonitorScheduler",
@@ -53,7 +54,7 @@ function installMonitorScheduler() {
   properties.deleteProperty("LAST_DISPATCH_ERROR");
 
   Logger.log(
-    "Timer installato. Nessun comando verrà inviato prima del 23/12/2026 alle 08:00 (Europe/Rome)."
+    "Timer installato. Monitor attivo dal 23/12/2026 al 06/01/2027, dalle 08:00 alle 19:00 (Europe/Rome)."
   );
 }
 
@@ -90,25 +91,22 @@ function runMonitorScheduler() {
       "HH:mm"
     );
 
-    // Prima della data prevista: il trigger resta inattivo e non contatta GitHub.
+    // Prima dell’inizio del periodo: il trigger resta inattivo e non contatta GitHub.
     if (localDate < MONITOR_CONFIG.targetDate) {
       return;
     }
 
-    // Dopo la finestra del 23 dicembre, elimina automaticamente il trigger.
-    if (
-      localDate > MONITOR_CONFIG.targetDate ||
-      (localDate === MONITOR_CONFIG.targetDate && localTime > MONITOR_CONFIG.endTime)
-    ) {
+    // Dopo il 6 gennaio, elimina automaticamente il trigger.
+    if (localDate > MONITOR_CONFIG.endDate) {
       properties.setProperty("MONITOR_ENABLED", "false");
       deleteMonitorTriggers_();
       Logger.log("Finestra conclusa: trigger rimosso automaticamente.");
       return;
     }
 
-    // Controlla soltanto il 23 dicembre, tra le 08:00 e le 19:00 incluse.
+    // Controlla ogni giorno del periodo, tra le 08:00 e le 19:00 incluse.
     if (
-      localDate !== MONITOR_CONFIG.targetDate ||
+      localDate > MONITOR_CONFIG.endDate ||
       localTime < MONITOR_CONFIG.startTime ||
       localTime > MONITOR_CONFIG.endTime
     ) {
