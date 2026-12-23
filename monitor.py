@@ -498,7 +498,7 @@ def main() -> int:
     old = filter_rows_by_monitor_period(normalize_saved_rows(state.get("rows", {})))
     current = filter_rows_by_monitor_period(normalize_saved_rows(rows))
 
-    if state.get("first_run") or not old:
+    if state.get("first_run") or (not old and not state.get("rows")):
         listing = "\n".join(f"• {fmt(row)}" for row in sorted(current.values(), key=sort_key))
         tg_send(
             "✅ <b>Monitor esame attivato.</b>\n"
