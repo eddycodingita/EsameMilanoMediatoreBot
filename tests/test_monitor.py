@@ -1,6 +1,13 @@
 import unittest
 
-from monitor import compare_rows, normalize_date, normalize_time, parse_session, session_key
+from monitor import (
+    compare_rows,
+    filter_rows_by_monitor_period,
+    normalize_date,
+    normalize_time,
+    parse_session,
+    session_key,
+)
 
 
 class ParsingTests(unittest.TestCase):
@@ -29,6 +36,22 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(row["liberi"], 2)
         self.assertEqual(row["totali"], 10)
         self.assertEqual(session_key(row), "08/10/2026|09:15")
+
+
+class PeriodFilterTests(unittest.TestCase):
+    def test_keeps_only_sessions_in_fixed_period_including_boundaries(self):
+        rows = {
+            "22/12/2026|09:00": {"data": "22/12/2026", "ora": "09:00"},
+            "23/12/2026|09:00": {"data": "23/12/2026", "ora": "09:00"},
+            "31/12/2026|09:00": {"data": "31/12/2026", "ora": "09:00"},
+            "06/01/2027|09:00": {"data": "06/01/2027", "ora": "09:00"},
+            "07/01/2027|09:00": {"data": "07/01/2027", "ora": "09:00"},
+        }
+        filtered = filter_rows_by_monitor_period(rows)
+        self.assertEqual(
+            set(filtered),
+            {"23/12/2026|09:00", "31/12/2026|09:00", "06/01/2027|09:00"},
+        )
 
 
 class DiffTests(unittest.TestCase):
